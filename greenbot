@@ -1,0 +1,88 @@
+web: python main.py
+pyTelegramBotAPI
+Flask
+import telebot
+from telebot import types
+from flask import Flask, request
+import os
+
+TOKEN = os.getenv("BOT_TOKEN")  # Токен беремо зі змінних середовища
+bot = telebot.TeleBot(TOKEN)
+app = Flask(__name__)
+
+prices = {
+    "День": 200,
+    "Місяць": 3000,
+    "Івент": 1500
+}
+
+plants = [
+    {"name": "Монстера", "url": "https://i.ibb.co/2Mstt3m/monstera.jpg"},
+    {"name": "Фікус", "url": "https://i.ibb.co/n6nrvnC/ficus.jpg"},
+    {"name": "Сансевієрія", "url": "https://i.ibb.co/0Y9rFYF/sansevieria.jpg"}
+]
+
+@bot.message_handler(commands=['start'])
+def start(message):
+    markup = types.ReplyKeyboardMarkup(resize_keyboard=True)
+    markup.add("Оренда", "Фото рослин", "Розрахунок", "Залишити контакт")
+    bot.send_message(message.chat.id, "Вітаю в GreenDesk 🌿\nОбери потрібний розділ:", reply_markup=markup)
+
+@bot.message_handler(func=lambda m: m.text == "Оренда")
+def rent(message):
+    markup = types.ReplyKeyboardMarkup(resize_keyboard=True)
+    markup.add("День", "Місяць", "Івент", "⬅️ Назад")
+    bot.send_message(message.chat.id, "Оберіть тип оренди:", reply_markup=markup)
+
+@bot.message_handler(func=lambda m: m.text in ["День", "Місяць", "Івент"])
+def rent_choice(message):
+    cost = prices[message.text]
+    bot.send_message(message.chat.id, f"Ціна за {message.text.lower()} оренди: {cost} грн 🌱")
+
+@bot.message_handler(func=lambda m: m.text == "Фото рослин")
+def show_plants(message):
+    for plant in plants:
+        bot.send_photo(message.chat.id, plant["url"], caption=plant["name"])
+
+@bot.message_handler(func=lambda m: m.text == "Розрахунок")
+def calc_price(message):
+    bot.send_message(message.chat.id, "Введіть кількість днів оренди:")
+    bot.register_next_step_handler(message, process_days)
+
+def process_days(message):
+    try:
+        days = int(message.text)
+        total = days * prices["День"]
+        bot.send_message(message.chat.id, f"Вартість оренди: {total} грн 🌿")
+    except ValueError:
+        bot.send_message(message.chat.id, "Введіть число!")
+
+@bot.message_handler(func=lambda m: m.text == "Залишити контакт")
+def get_contact(message):
+    markup = types.ReplyKeyboardMarkup(resize_keyboard=True)
+    contact_btn = types.KeyboardButton("Надіслати номер 📱", request_contact=True)
+    markup.add(contact_btn)
+    bot.send_message(message.chat.id, "Натисніть кнопку, щоб передати свій номер менеджеру:", reply_markup=markup)
+
+@bot.message_handler(content_types=['contact'])
+def contact_handler(message):
+    bot.send_message(message.chat.id, "Дякуємо! Наш менеджер зв'яжеться з вами 🌿")
+
+@bot.message_handler(func=lambda m: m.text == "⬅️ Назад")
+def go_back(message):
+    start(message)
+
+@app.route(f"/{TOKEN}", methods=["POST"])
+def webhook():
+    json_str = request.get_data().decode("UTF-8")
+    update = telebot.types.Update.de_json(json_str)
+    bot.process_new_updates([update])
+    return "!", 200
+
+@app.route("/", methods=["GET"])
+def index():
+    return "Бот працює!", 200
+
+if __name__ == "__main__":
+    port = int(os.environ.get("PORT", 5000))
+    app.run(host="0.0.0.0", port=port)
